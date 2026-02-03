@@ -429,31 +429,27 @@ class GoogleBatchExecutor(RemoteExecutor):
         """
         Given a job request, add accelerators (count and type) to it.
         """
-        gpu = job.resources.get("nvidia_gpu")
+        accelerator_type = job.resources.get("accelerator_type")
+        accelerator_count = job.resources.get("accelerator_count")
+
         accelerators = []
 
         # https://cloud.google.com/compute/docs/gpus#introduction
-        if gpu is not None:
-            # Case 1: it's a number
+        if accelerator_type is not None and accelerator_count is not None:
+
             gpu_count = 1
             try:
-                gpu_count = int(gpu)
-                gpu = None
+                accelerator_count_int = int(accelerator_count)
             except ValueError:
-                pass
+                accelerator_count_int = 1
 
-            # Add the gpu. Thi assumes just one type, for a certain count
+            # Assign the accelerator count and type
             accelerator = batch_v1.AllocationPolicy.Accelerator()
-            accelerator.count = gpu_count
+            accelerator.count = accelerator_count_int
+            accelerator.type_ = accelerator_type
 
-            # This is always required
-            if gpu is None:
-                gpu = "nvidia-tesla-t4"
-            accelerator.type_ = gpu
-
-            # This could eventually support adding to the list
-            # but currently does not
             accelerators.append(accelerator)
+
         return accelerators
 
     def read_snakefile(self):
