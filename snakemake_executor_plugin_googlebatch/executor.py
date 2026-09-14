@@ -431,13 +431,13 @@ class GoogleBatchExecutor(RemoteExecutor):
         """
         accelerator_type = job.resources.get("accelerator_type")
         accelerator_count = job.resources.get("accelerator_count")
+        driver_version = job.resources.get("accelerator_driver_version")
 
         accelerators = []
 
         # https://cloud.google.com/compute/docs/gpus#introduction
         if accelerator_type is not None and accelerator_count is not None:
 
-            gpu_count = 1
             try:
                 accelerator_count_int = int(accelerator_count)
             except ValueError:
@@ -447,6 +447,10 @@ class GoogleBatchExecutor(RemoteExecutor):
             accelerator = batch_v1.AllocationPolicy.Accelerator()
             accelerator.count = accelerator_count_int
             accelerator.type_ = accelerator_type
+
+            # Optionally pin the NVIDIA driver version to install
+            if driver_version is not None:
+                accelerator.driver_version = str(driver_version)
 
             accelerators.append(accelerator)
 
