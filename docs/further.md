@@ -116,9 +116,9 @@ the boot image:
  - **Batch Debian** images install a fixed driver (550.54.15), which does not support recent GPUs
    such as the RTX PRO 6000 (Blackwell). These need R580 or later, see the
    [minimum driver versions](https://cloud.google.com/compute/docs/gpus/install-drivers-gpu#minimum-driver).
- - **Batch COS** images (`batch-cos-stable-official`) install the driver of the COS milestone.
-   The container then gets the driver mounted from `/var/lib/nvidia`, `PATH` and
-   `LD_LIBRARY_PATH` updated, and runs privileged to access the GPU devices.
+ - **Batch COS** images (`batch-cos-stable-official`) install the driver of the COS milestone
+   (580.x on COS 121). Batch mounts the driver from `/var/lib/nvidia` into the container, runs it
+   privileged and updates `PATH` and `LD_LIBRARY_PATH`, so nothing else is needed.
 
 A specific driver version can be requested with `accelerator_driver_version`. Batch installs it
 if it is qualified for the image.

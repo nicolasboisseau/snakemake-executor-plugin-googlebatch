@@ -104,22 +104,11 @@ class GoogleBatchExecutor(RemoteExecutor):
         if "batch-cos" not in family:
             return
 
-        has_gpu = bool(self.get_accelerators(job))
-
         # Default entrypoint assumes the setup wrote our command here
         if entrypoint is None:
             entrypoint = "/bin/bash"
         if commands is None:
             commands = ["/tmp/workdir/entrypoint.sh"]
-            if has_gpu:
-                # Expose the driver installed by Batch on the COS host
-                commands = [
-                    "-c",
-                    "export PATH=/usr/local/nvidia/bin:$PATH && "
-                    "export LD_LIBRARY_PATH=/usr/local/nvidia/lib64"
-                    "${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH} && "
-                    "exec /tmp/workdir/entrypoint.sh",
-                ]
 
         # We use the default snakemake image or the container, but also
         # honor a googlebatch_container in case it is distinct
@@ -133,21 +122,13 @@ class GoogleBatchExecutor(RemoteExecutor):
         container.commands = commands
 
         # This will ensure the Snakefile is in the PWD of the COS container
-        volumes = ["/tmp/workdir:/tmp/workdir"]
-        options = "--network host --workdir /tmp/workdir -e PYTHONUNBUFFERED=1"
-
-        # On COS, Batch installs the NVIDIA driver under /var/lib/nvidia on the
-        # host. The container needs the driver libraries, the binaries
-        # (nvidia-smi) and access to the /dev/nvidia* devices.
-        if has_gpu:
-            volumes += [
-                "/var/lib/nvidia/lib64:/usr/local/nvidia/lib64",
-                "/var/lib/nvidia/bin:/usr/local/nvidia/bin",
-            ]
-            options += " --privileged"
-
-        container.volumes = volumes
-        container.options = options
+        # On COS with GPUs, Batch itself mounts the driver from /var/lib/nvidia,
+        # runs the container privileged and sets PATH / LD_LIBRARY_PATH.
+        # Adding these mounts here again makes docker fail (duplicate mount point).
+        container.volumes = ["/tmp/workdir:/tmp/workdir"]
+        container.options = (
+            "--network host --workdir /tmp/workdir -e PYTHONUNBUFFERED=1"
+        )
 
         username = self.get_param(job, "docker_username")
         password = self.get_param(job, "docker_password")
