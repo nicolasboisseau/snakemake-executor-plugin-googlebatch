@@ -105,9 +105,39 @@ The following environment variables are available within any Google batch run:
 
 ### GPU
 
-The Google Batch executor uses the same designation for GPUs as core Snakemake. However, you should 
+GPUs are requested per rule with the `accelerator_type` and `accelerator_count` resources. You should
 [keep compatibility of machine type](https://cloud.google.com/compute/docs/gpus) with the GPU
-that you selected in mind. For example, if you select `gpu_nvidia=1` you will need an n1-* family machine type.
+that you selected in mind. For example, `nvidia-tesla-t4` needs an n1-* machine type, `nvidia-a100-80gb`
+needs `a2-ultragpu-1g` and `nvidia-rtx-pro-6000` needs a g4-* machine type.
+
+When a GPU is requested, Batch installs the NVIDIA driver on the VM. The driver version depends on
+the boot image:
+
+ - **Batch Debian** images install a fixed driver (550.54.15), which does not support recent GPUs
+   such as the RTX PRO 6000 (Blackwell). These need R580 or later, see the
+   [minimum driver versions](https://cloud.google.com/compute/docs/gpus/install-drivers-gpu#minimum-driver).
+ - **Batch COS** images (`batch-cos-stable-official`) install the driver of the COS milestone.
+   The container then gets the driver mounted from `/var/lib/nvidia`, `PATH` and
+   `LD_LIBRARY_PATH` updated, and runs privileged to access the GPU devices.
+
+A specific driver version can be requested with `accelerator_driver_version`. Batch installs it
+if it is qualified for the image.
+
+```console
+rule example:
+    output:
+        "...",
+    resources:
+        googlebatch_machine_type="g4-standard-48",
+        accelerator_type="nvidia-rtx-pro-6000",
+        accelerator_count=1,
+        accelerator_driver_version="580.126.09",
+    shell:
+        "..."
+```
+
+Check the GPU in your step (for example `nvidia-smi` and `torch.cuda.is_available()`), as most
+frameworks silently fall back to CPU when the GPU is not visible.
 
 ### Step Options
 
@@ -329,7 +359,7 @@ rule hello_world:
 
 #### googlebatch_boot_disk_gb
 
-The [size of the boot disk](https://github.com/googleapis/googleapis/blob/2fd7625cf9808234503fd5addc6e2bda8fe5c114/google/cloud/batch/v1/job.proto#L314-L324) in GB. This needs to be 30 (default) or larger
+The [size of the boot disk](https://github.com/googleapis/googleapis/blob/2fd7625cf9808234503fd5addc6e2bda8fe5c114/google/cloud/batch/v1/job.proto#L314-L324) in GB. This needs to be 30 (default) or larger. The image of the job family is kept unless `googlebatch_boot_disk_image` is set.
 
 ```console
 rule hello_world:

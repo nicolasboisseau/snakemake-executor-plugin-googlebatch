@@ -104,11 +104,22 @@ class GoogleBatchExecutor(RemoteExecutor):
         if "batch-cos" not in family:
             return
 
+        has_gpu = bool(self.get_accelerators(job))
+
         # Default entrypoint assumes the setup wrote our command here
         if entrypoint is None:
             entrypoint = "/bin/bash"
         if commands is None:
             commands = ["/tmp/workdir/entrypoint.sh"]
+            if has_gpu:
+                # Expose the driver installed by Batch on the COS host
+                commands = [
+                    "-c",
+                    "export PATH=/usr/local/nvidia/bin:$PATH && "
+                    "export LD_LIBRARY_PATH=/usr/local/nvidia/lib64"
+                    "${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH} && "
+                    "exec /tmp/workdir/entrypoint.sh",
+                ]
 
         # We use the default snakemake image or the container, but also
         # honor a googlebatch_container in case it is distinct
@@ -122,10 +133,21 @@ class GoogleBatchExecutor(RemoteExecutor):
         container.commands = commands
 
         # This will ensure the Snakefile is in the PWD of the COS container
-        container.volumes = ["/tmp/workdir:/tmp/workdir"]
-        container.options = (
-            "--network host --workdir /tmp/workdir -e PYTHONUNBUFFERED=1"
-        )
+        volumes = ["/tmp/workdir:/tmp/workdir"]
+        options = "--network host --workdir /tmp/workdir -e PYTHONUNBUFFERED=1"
+
+        # On COS, Batch installs the NVIDIA driver under /var/lib/nvidia on the
+        # host. The container needs the driver libraries, the binaries
+        # (nvidia-smi) and access to the /dev/nvidia* devices.
+        if has_gpu:
+            volumes += [
+                "/var/lib/nvidia/lib64:/usr/local/nvidia/lib64",
+                "/var/lib/nvidia/bin:/usr/local/nvidia/bin",
+            ]
+            options += " --privileged"
+
+        container.volumes = volumes
+        container.options = options
 
         username = self.get_param(job, "docker_username")
         password = self.get_param(job, "docker_password")
@@ -326,14 +348,12 @@ class GoogleBatchExecutor(RemoteExecutor):
         Instances with a particular machine / image family.
         """
         machine_type = self.get_param(job, "machine_type")
-        family = self.get_param(job, "image_family")
-        project = self.get_param(job, "image_project")
 
         # Disks is how we specify the image we want (we need centos to get MPI working)
         # This could also be batch-centos, batch-debian, batch-cos
         # but MPI won't work on all of those
         boot_disk = batch_v1.AllocationPolicy.Disk()
-        boot_disk.image = f"projects/{project}/global/images/family/{family}"
+        boot_disk.image = self.get_family_image(job)
 
         # Policies are used to define on what kind of VM the tasks will run on.
         allocation_policy = batch_v1.AllocationPolicy()
@@ -403,9 +423,21 @@ class GoogleBatchExecutor(RemoteExecutor):
             service_account.email = service_account_email
         return service_account
 
+    def get_family_image(self, job):
+        """
+        Get the boot image derived from the image project and family.
+        """
+        family = self.get_param(job, "image_family")
+        project = self.get_param(job, "image_project")
+        return f"projects/{project}/global/images/family/{family}"
+
     def get_boot_disk(self, job):
         """
         Given a job request, add a customized boot disk.
+
+        If no boot disk image is given, the image of the job family is kept.
+        Otherwise Batch would fall back to its own default image (Batch Debian
+        when the job has script runnables) and silently ignore the family.
         """
         # Reference disk, boot disk type, and size
         image = self.get_param(job, "boot_disk_image")
@@ -417,8 +449,7 @@ class GoogleBatchExecutor(RemoteExecutor):
             return
 
         boot_disk = batch_v1.AllocationPolicy.Disk()
-        if image is not None:
-            boot_disk.image = image
+        boot_disk.image = image if image is not None else self.get_family_image(job)
         if size is not None:
             boot_disk.size_gb = size
         if typ is not None:
