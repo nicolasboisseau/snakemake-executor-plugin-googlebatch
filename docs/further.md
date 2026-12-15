@@ -119,6 +119,9 @@ the boot image:
  - **Batch COS** images (`batch-cos-stable-official`) install the driver of the COS milestone
    (580.x on COS 121). Batch mounts the driver from `/var/lib/nvidia` into the container, runs it
    privileged and updates `PATH` and `LD_LIBRARY_PATH`, so nothing else is needed.
+   As `/tmp` is a non-executable tmpfs on COS, the `/tmp/workdir` used by the container is backed
+   by an executable directory of the boot disk (`/mnt/stateful_partition/snakemake-workdir`), so
+   size the boot disk (`googlebatch_boot_disk_gb`) for the conda envs and the outputs.
 
 A specific driver version can be requested with `accelerator_driver_version`. Batch installs it
 if it is qualified for the image.

@@ -17,13 +17,28 @@ cat $snakefile_path
 write_entrypoint = """
 #!/bin/bash
 
+# On Container-Optimized OS, /tmp is a non-executable tmpfs (RAM): python
+# extensions and conda envs created in the workdir cannot be loaded and the
+# boot disk is not used. Back the workdir by an executable directory of the
+# stateful partition (boot disk) instead.
+if grep -qi "Container-Optimized OS" /etc/os-release && \\
+   ! grep -qs " /tmp/workdir " /proc/mounts; then
+    mkdir -p /mnt/stateful_partition/snakemake-workdir /tmp/workdir
+    mount --bind /mnt/stateful_partition/snakemake-workdir /tmp/workdir
+    mount -o remount,bind,exec /tmp/workdir
+fi
+
 mkdir -p /tmp/workdir
 cat <<EOF > /tmp/workdir/entrypoint.sh
 %s
+status=\\$?
 
 # https://github.com/boto/botocore/issues/3111
 python3 -m pip install boto3==1.33.11
 python3 -m pip install urllib3==1.26.17
+
+# Report the snakemake exit status, not the one of the pip installs
+exit \\$status
 EOF
 chmod +x /tmp/workdir/entrypoint.sh
 cat /tmp/workdir/entrypoint.sh
